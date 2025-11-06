@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Productivity API – Auth Demo</title>
+    <style>
+        body {
+            font-family: system-ui,Segoe UI,Roboto,Arial,sans-serif;
+            max-width: 900px;
+            margin: 40px auto;
+            padding: 0 16px
+        }
+
+        h1 {
+            margin-top: 0
+        }
+
+        .card {
+            border: 1px solid #ddd;
+            border-radius: 12px;
+            padding: 16px;
+            margin-bottom: 16px
+        }
+
+        input, select, button, textarea {
+            padding: 10px;
+            border-radius: 8px;
+            border: 1px solid #ccc;
+            width: 100%;
+            box-sizing: border-box;
+            margin-top: 8px
+        }
+
+        button {
+            cursor: pointer
+        }
+
+        .row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px
+        }
+
+        .mono {
+            font-family: ui-monospace,Consolas,monospace
+        }
+
+        .ok {
+            color: #0a7d2b
+        }
+
+        .err {
+            color: #b00020
+        }
+
+        pre {
+            background: #111;
+            color: #eee;
+            padding: 12px;
+            border-radius: 8px;
+            overflow: auto
+        }
+
+        small {
+            color: #666
+        }
+    </style>
+</head>
+<body>
+    <h1>Productivity API</h1>
+    <p>Regístrate o inicia sesión. El token se guarda en <span class="mono">localStorage</span>. Luego puedes probar items.</p>
+
+    <div class="card">
+        <h3>Registro</h3>
+        <div class="row">
+            <div>
+                <label>Usuario</label>
+                <input id="regUser" placeholder="max" />
+            </div>
+            <div>
+                <label>Contraseña</label>
+                <input id="regPass" type="password" placeholder="1234" />
+            </div>
+        </div>
+        <button id="btnRegister">Registrarme</button>
+        <div id="regMsg"></div>
+    </div>
+
+    <div class="card">
+        <h3>Login</h3>
+        <div class="row">
+            <div>
+                <label>Usuario</label>
+                <input id="logUser" placeholder="max" />
+            </div>
+            <div>
+                <label>Contraseña</label>
+                <input id="logPass" type="password" placeholder="1234" />
+            </div>
+        </div>
+        <button id="btnLogin">Iniciar sesión</button>
+        <div id="logMsg"></div>
+        <small>Token actual: <span id="tokenPreview" class="mono"></span></small>
+    </div>
+
+    <div class="card">
+        <h3>Items (protegido)</h3>
+        <div class="row">
+            <div>
+                <label>Título</label>
+                <input id="itmTitle" placeholder="Primera nota" />
+            </div>
+            <div>
+                <label>Tipo</label>
+                <select id="itmKind">
+                    <option value="0">Note</option>
+                    <option value="1">Reminder</option>
+                    <option value="2">Event</option>
+                </select>
+            </div>
+        </div>
+        <label>Contenido</label>
+        <textarea id="itmContent" rows="3" placeholder="hola"></textarea>
+        <label>DueAtUtc (opcional)</label>
+        <input id="itmDue" placeholder="2025-11-06T01:00:00Z" />
+        <button id="btnCreate">Crear item</button>
+        <button id="btnList">Listar mis items</button>
+        <div id="itemsMsg"></div>
+        <pre id="itemsOut"></pre>
+    </div>
+
+    <p><a href="/swagger" target="_blank">Abrir Swagger</a></p>
+
+    <script>
+const q = sel => document.querySelector(sel);
+const API = location.origin;
+
+function setToken(t){ localStorage.setItem("token", t || ""); q("#tokenPreview").textContent = t || "(sin token)"; }
+setToken(localStorage.getItem("token") || "");
+
+async function post(url, body, needsAuth=false){
+  const h = {'Content-Type':'application/json'};
+  if(needsAuth){
+    const t = localStorage.getItem("token") || "";
+    if(t) h["Authorization"] = "Bearer " + t;
+  }
+  const res = await fetch(url, { method:'POST', headers:h, body: JSON.stringify(body || {}) });
+  const txt = await res.text();
+  let data; try{ data = JSON.parse(txt);} catch{ data = {raw:txt}; }
+  return { ok: res.ok, status: res.status, data };
+}
+
+async function get(url, needsAuth=true){
+  const h = {};
+  if(needsAuth){
+    const t = localStorage.getItem("token") || "";
+    if(t) h["Authorization"] = "Bearer " + t;
+  }
+  const res = await fetch(url, { headers:h });
+  const txt = await res.text();
+  let data; try{ data = JSON.parse(txt);} catch{ data = {raw:txt}; }
+  return { ok: res.ok, status: res.status, data };
+}
+
+// Registro
+q("#btnRegister").onclick = async () => {
+  const r = await post(`${API}/auth/register`, { userName: q("#regUser").value, password: q("#regPass").value });
+  q("#regMsg").innerHTML = r.ok ? `<span class="ok">Registrado. Token emitido.</span>` : `<span class="err">Error (${r.status}): ${JSON.stringify(r.data)}</span>`;
+  if(r.ok && r.data && r.data.token){ setToken(r.data.token); }
+};
+
+// Login
+q("#btnLogin").onclick = async () => {
+  const r = await post(`${API}/auth/login`, { userName: q("#logUser").value, password: q("#logPass").value });
+  q("#logMsg").innerHTML = r.ok ? `<span class="ok">Login ok.</span>` : `<span class="err">Error (${r.status}): ${JSON.stringify(r.data)}</span>`;
+  if(r.ok && r.data && r.data.token){ setToken(r.data.token); }
+};
+
+// Crear item
+q("#btnCreate").onclick = async () => {
+  const body = {
+    kind: Number(q("#itmKind").value),
+    title: q("#itmTitle").value,
+    content: q("#itmContent").value,
+    dueAtUtc: q("#itmDue").value || null
+  };
+  const r = await post(`${API}/items`, body, true);
+  q("#itemsMsg").innerHTML = r.ok ? `<span class="ok">Item creado.</span>` : `<span class="err">Error (${r.status}): ${JSON.stringify(r.data)}</span>`;
+  q("#itemsOut").textContent = JSON.stringify(r.data, null, 2);
+};
+
+// Listar items
+q("#btnList").onclick = async () => {
+  const r = await get(`${API}/items`, true);
+  q("#itemsMsg").innerHTML = r.ok ? `<span class="ok">Listado ok.</span>` : `<span class="err">Error (${r.status}): ${JSON.stringify(r.data)}</span>`;
+  q("#itemsOut").textContent = JSON.stringify(r.data, null, 2);
+};
+    </script>
+</body>
+</html>
